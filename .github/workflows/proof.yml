@@ -3,29 +3,42 @@ on: { push: { branches: [proof-short-write] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
 jobs:
-  rest:
-    name: rest ${{ matrix.os }}
+  tests:
+    name: tests ${{ matrix.os }} ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, windows-latest] } }
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        os: [ubuntu-latest]
+        node: [22.22.2, 22.x, 24.15.0, 24.x, 26.0.0, 26.x]
+        include: [{ os: windows-latest, node: 24.x }]
     steps:
       - uses: actions/checkout@v6
-        with: { ref: fix-short-write, fetch-depth: 0 }
+        with: { ref: fix-short-write-tests, fetch-depth: 0 }
       - uses: actions/setup-node@v6
-        with: { node-version: "${{ matrix.os == 'windows-latest' && '24.x' || '26.x' }}" }
+        with: { node-version: "${{ matrix.node }}" }
       - run: npm i --ignore-scripts --no-audit --no-fund
-      - name: lint, template check, commit message
-        if: matrix.os == 'ubuntu-latest'
+      - name: new tests alone, lib of main and lib of the fix
         run: |
+          set +e; node --version; git log -1 --format='commit under test %H'; git log -1 --format='main %H' origin/main
+          for v in main fix-short-write-tests; do git checkout -q origin/$v -- lib
+            for round in 1 2; do
+              npx tap --no-check-coverage -R tap test/short-write.js > out.txt; rc=$?
+              grep -E '^ {4}(not )?ok [0-9]+ - ' out.txt; echo "RESULT new tests, lib of $v, round $round: exit $rc, ok $(grep -cE '^ {4}ok [0-9]+ - ' out.txt), not ok $(grep -cE '^ {4}not ok [0-9]+ - ' out.txt)"
+            done
+          done; git status --short
+      - name: full suite of the branch with coverage
+        if: matrix.os == 'ubuntu-latest'
+        run: set +e; npx tap; rc=$?; echo "RESULT full suite exit $rc"; exit $rc
+      - name: lint, template check, commit message
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '26.x'
+        run: |
+          set +e; rm -f out.txt
           # the template check compares package.json with the name of the clone
           git remote set-url origin https://github.com/npm/write-file-atomic.git
-          npm run lint --ignore-scripts; echo "RESULT eslint: exit $?"
-          npm run postlint --ignore-scripts; echo "RESULT template check: exit $?"
-          npx --offline commitlint -V --from origin/main --to origin/fix-short-write; echo "RESULT commitlint: exit $?"
-      - name: new tests alone
-        run: |
-          set +e; export MSYS_NO_PATHCONV=1
-          for v in main fix-short-write; do git checkout -q origin/$v -- lib
-            node -e "require('fs').mkdirSync('test/integration', { recursive: true })"
-            npx tap --no-check-coverage "--grep=short writes|half way" test/integration.js | grep -E '^ *(not )?ok [0-9]+ - (completes|keeps)' ; echo "RESULT new tests, lib of $v: exit ${PIPESTATUS[0]}"
-          done
+          npm run lint --ignore-scripts; a=$?; echo "RESULT eslint: exit $a"
+          npm run postlint --ignore-scripts; b=$?; echo "RESULT template check: exit $b"
+          npx --offline commitlint -V --from origin/main --to origin/fix-short-write-tests; c=$?; echo "RESULT commitlint: exit $c"
+          exit $((a+b+c))
