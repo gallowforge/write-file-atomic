@@ -15,7 +15,7 @@ jobs:
         node: [22.22.2, 22.x, 24.15.0, 24.x, 26.0.0, 26.x]
         include:
           - { os: windows-latest, node: 24.x }
-          - { os: macos-latest, node: 26.x }
+          - { os: macos-latest, node: 24.x }
     steps:
       - uses: actions/checkout@v6
         with: { path: proof }
