@@ -24,7 +24,7 @@ jobs:
           npx --offline commitlint -V --from origin/main --to origin/fix-short-write; echo "RESULT commitlint: exit $?"
       - name: new tests alone
         run: |
-          export MSYS_NO_PATHCONV=1
+          set +e; export MSYS_NO_PATHCONV=1
           for v in main fix-short-write; do git checkout -q origin/$v -- lib
             node -e "require('fs').mkdirSync('test/integration', { recursive: true })"
             npx tap --no-check-coverage "--grep=short writes|half way" test/integration.js | grep -E '^ *(not )?ok [0-9]+ - (completes|keeps)' ; echo "RESULT new tests, lib of $v: exit ${PIPESTATUS[0]}"
