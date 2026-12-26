@@ -1,0 +1,58 @@
+name: proof
+on: { push: { branches: [proof-short-write] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+jobs:
+  suite:
+    name: suite ${{ matrix.os }} ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        os: [ubuntu-latest]
+        node: [22.22.2, 22.x, 24.15.0, 24.x, 26.0.0, 26.x]
+        include:
+          - { os: windows-latest, node: 24.x }
+          - { os: macos-latest, node: 26.x }
+    steps:
+      - uses: actions/checkout@v6
+        with: { path: proof }
+      - uses: actions/checkout@v6
+        with: { path: lib, ref: fix-short-write, fetch-depth: 0 }
+      - uses: actions/setup-node@v6
+        with: { node-version: '${{ matrix.node }}' }
+      - run: cd lib && npm i --ignore-scripts --no-audit --no-fund
+      - run: bash proof/lab/suite.sh
+      - name: lint, template check, commit message
+        if: matrix.node == '26.x' && matrix.os == 'ubuntu-latest'
+        run: |
+          cd lib && git status --short && npm run lint --ignore-scripts && npm run postlint --ignore-scripts
+          npx --offline commitlint -V --from origin/main --to origin/fix-short-write
+  real:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix: { node: [22.22.2] }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: '${{ matrix.node }}' }
+      - run: npm i --no-save --ignore-scripts signal-exit@4
+      - name: small disks
+        run: |
+          mkdir t e big; sudo mount -t tmpfs -o size=65536 tmpfs t
+          truncate -s 8M img; mkfs.ext4 -q -b 4096 -m 0 img; sudo mount -o loop img e; sudo chown $USER t e
+          node --version; uname -r
+          for run in 1 2; do
+            echo "== run $run tmpfs"; lab/cases.sh $PWD/t space $PWD/lab/old/index.js $PWD/lab/new/index.js
+            echo "== run $run ext4"; lab/cases.sh $PWD/e space $PWD/lab/old/index.js $PWD/lab/new/index.js
+            echo "== run $run ulimit -f"; lab/cases.sh $PWD/big limit $PWD/lab/old/index.js $PWD/lab/new/index.js
+            echo "== run $run room"; lab/cases.sh $PWD/big room $PWD/lab/old/index.js $PWD/lab/new/index.js
+          done
+      - name: speed
+        run: node lab/bench.cjs $PWD/big 9
+      - name: memory
+        run: for a in promise sync; do for k in string multibyte buffer; do for l in old new; do node lab/rss.cjs $l $a $k $PWD/big; done; done; done
