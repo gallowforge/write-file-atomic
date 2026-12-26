@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: 4
       matrix:
         os: [ubuntu-latest]
         node: [22.22.2, 22.x, 24.15.0, 24.x, 26.0.0, 26.x]
@@ -35,7 +35,8 @@ jobs:
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { node: [22.22.2] }
+      max-parallel: 2
+      matrix: { node: [22.22.2, 24.x, 26.x] }
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -53,6 +54,8 @@ jobs:
             echo "== run $run room"; lab/cases.sh $PWD/big room $PWD/lab/old/index.js $PWD/lab/new/index.js
           done
       - name: speed
-        run: node lab/bench.cjs $PWD/big 9
+        run: |
+          mkdir -p /dev/shm/mem
+          node lab/bench.cjs $PWD/big 9; node lab/bench2.cjs /dev/shm/mem $PWD/big
       - name: memory
         run: for a in promise sync; do for k in string multibyte buffer; do for l in old new; do node lab/rss.cjs $l $a $k $PWD/big; done; done; done
